@@ -10,27 +10,25 @@ EDGE_VOICE = os.getenv("SUNSUNA_EDGE_VOICE", "ne-NP-HemkalaNeural")
 
 def _run_async(coro):
     try:
-        loop = asyncio.get_running_loop()
+        asyncio.get_running_loop()
     except RuntimeError:
-        loop = None
+        return asyncio.run(coro)
 
-    if loop and loop.is_running():
-        new_loop = asyncio.new_event_loop()
-        try:
-            return new_loop.run_until_complete(coro)
-        finally:
-            new_loop.close()
+    new_loop = asyncio.new_event_loop()
+    try:
+        return new_loop.run_until_complete(coro)
+    finally:
+        new_loop.close()
 
-    return asyncio.run(coro)
+
+async def _synthesize(text: str, voice: str) -> bytes:
+    buffer = BytesIO()
+    communicate = edge_tts.Communicate(text=text, voice=voice)
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            buffer.write(chunk["data"])
+    return buffer.getvalue()
 
 
 def synthesize_edge_tts(text: str, voice: Optional[str] = None) -> bytes:
-    async def _synth() -> bytes:
-        buffer = BytesIO()
-        communicate = edge_tts.Communicate(text=text, voice=voice or EDGE_VOICE)
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                buffer.write(chunk["data"])
-        return buffer.getvalue()
-
-    return _run_async(_synth())
+    return _run_async(_synthesize(text, voice or EDGE_VOICE))

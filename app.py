@@ -1,12 +1,12 @@
 import base64
 import html
+import uuid
 from pathlib import Path
 
 import streamlit as st
 
 from services.modal_api import chat_with_bot, transcribe_audio
 from services.tts import synthesize_edge_tts
-
 
 st.set_page_config(
     page_title="SunaSunau",
@@ -153,7 +153,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-
 st.markdown(
     """
     <div class="title-row">
@@ -161,10 +160,11 @@ st.markdown(
         <div class="info-tooltip" aria-label="Usage tips">
             i
             <div class="tooltip-text">
-                Speak clearly and slowly in Nepali for the best results.
-                You can ask general knowledge questions about topics like history,
-                the constitution, and current affairs, or have an emotional conversation.
-                Replies may take around 10 seconds to 1 minute depending on the request.
+                Speak clearly and at a moderate pace in Nepali for best accuracy. Ask general
+                knowledge questions on history, the constitution, or current affairs, or have
+                a casual chat. First request may take up to a minute due to cold start.
+                Note: this is a proof-of-concept chatbot and responses can often be inaccurate
+                or incoherent, especially for informal or open-ended questions.
             </div>
         </div>
     </div>
@@ -176,45 +176,32 @@ st.caption(
     "AI-powered Nepali voice assistant for speech recognition, punctuation restoration, and natural chatbot conversations."
 )
 
-
 DEMO_AUDIO_PATH = Path(__file__).with_name("demo.wav")
 
+DEFAULT_STATE = {
+    "audio_bytes": None,
+    "active_audio_source": None,
+    "audio_recorder_key": 0,
+    "transcript": "",
+    "reply": "",
+    "reply_id": None,
+    "played_reply_id": None,
+}
 
-if "audio_bytes" not in st.session_state:
-    st.session_state.audio_bytes = None
+for key, default in DEFAULT_STATE.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
-if "active_audio_source" not in st.session_state:
-    st.session_state.active_audio_source = None
-    # values: None, "demo", "recorded"
-
-if "audio_recorder_key" not in st.session_state:
-    st.session_state.audio_recorder_key = 0
-
-if "transcript" not in st.session_state:
-    st.session_state.transcript = ""
-
-if "reply" not in st.session_state:
-    st.session_state.reply = ""
-
-if "scroll_to_chat" not in st.session_state:
-    st.session_state.scroll_to_chat = False
-
-
-# Handle demo link click.
 if st.query_params.get("demo") == "1":
     if DEMO_AUDIO_PATH.exists():
         st.session_state.audio_bytes = DEMO_AUDIO_PATH.read_bytes()
         st.session_state.active_audio_source = "demo"
-
-        # Reset recorder so old recorded audio does not override demo audio.
         st.session_state.audio_recorder_key += 1
-
         st.query_params.clear()
         st.rerun()
     else:
         st.query_params.clear()
         st.error("demo.wav not found in the app folder.")
-
 
 with st.container(border=True):
     st.subheader("Speak")
@@ -222,7 +209,7 @@ with st.container(border=True):
     st.markdown(
         """
         <div class="demo-link-wrap">
-            <a class="demo-link" href="?demo=1" target="_self">▶ Try Demo Speech</a>
+            <a class="demo-link" href="?demo=1" target="_self">Try Demo Speech</a>
         </div>
         """,
         unsafe_allow_html=True,
@@ -240,13 +227,10 @@ with st.container(border=True):
 
     if audio_file is not None:
         previous_source = st.session_state.active_audio_source
-
         st.session_state.audio_bytes = audio_file.read()
         st.session_state.active_audio_source = "recorded"
-
         st.success("Audio captured. You can transcribe now.")
 
-        # If demo player was visible, rerun once to remove it immediately.
         if previous_source == "demo":
             st.rerun()
 
@@ -257,22 +241,15 @@ with st.container(border=True):
 
     can_transcribe = st.session_state.audio_bytes is not None
 
-    if st.button(
-        "Transcribe using SunaSunau",
-        use_container_width=True,
-        disabled=not can_transcribe,
-    ):
+    if st.button("Transcribe using SunaSunau", use_container_width=True, disabled=not can_transcribe):
         with st.spinner("Transcribing..."):
             try:
                 result = transcribe_audio(st.session_state.audio_bytes)
                 st.session_state.transcript = result.get("text", "")
-                st.session_state.scroll_to_chat = True
+                st.session_state.reply = ""
+                st.session_state.reply_id = None
             except Exception as exc:
-                st.error(f"Transcribe failed: {exc}")
-
-
-st.markdown('<div id="chat-section"></div>', unsafe_allow_html=True)
-
+                st.error(f"Transcription failed: {exc}")
 
 with st.container(border=True):
     st.subheader("Chat")
@@ -281,20 +258,12 @@ with st.container(border=True):
         "Your Message:",
         value=st.session_state.transcript,
         height=120,
-        placeholder="Your transcribed text will appear. You may also write on your own.",
+        placeholder="Your transcribed text will appear here. You may also write your own.",
     )
 
-    mode = st.radio(
-        "Answer style",
-        ["factual", "emotional"],
-        horizontal=True,
-    )
+    mode = st.radio("Answer style", ["factual", "emotional"], horizontal=True)
 
-    if st.button(
-        "Talk with SunaSunau",
-        type="primary",
-        use_container_width=True,
-    ):
+    if st.button("Talk with SunaSunau", type="primary", use_container_width=True):
         if not user_text.strip():
             st.error("Please enter a message or transcribe audio before talking with SunaSunau.")
         else:
@@ -302,22 +271,9 @@ with st.container(border=True):
                 try:
                     reply = chat_with_bot(user_text.strip(), mode)
                     st.session_state.reply = reply.get("text", "")
+                    st.session_state.reply_id = uuid.uuid4().hex
                 except Exception as exc:
                     st.error(f"Chat failed: {exc}")
-
-    if st.session_state.scroll_to_chat:
-        st.markdown(
-            """
-            <script>
-            const chatSection = parent.document.querySelector('#chat-section');
-            if (chatSection) {
-                chatSection.scrollIntoView({ behavior: 'smooth' });
-            }
-            </script>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.session_state.scroll_to_chat = False
 
     if st.session_state.reply:
         safe_reply = html.escape(st.session_state.reply)
@@ -332,18 +288,22 @@ with st.container(border=True):
             unsafe_allow_html=True,
         )
 
-        with st.spinner("Generating speech..."):
-            try:
-                audio_bytes = synthesize_edge_tts(st.session_state.reply)
-                audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+        is_new_reply = st.session_state.reply_id != st.session_state.played_reply_id
 
-                st.markdown(
-                    f"""
-                    <audio autoplay style="display:none;">
-                        <source src="data:audio/mpeg;base64,{audio_b64}" type="audio/mpeg" />
-                    </audio>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            except Exception as exc:
-                st.error(f"TTS failed: {exc}")
+        if is_new_reply:
+            with st.spinner("Generating speech..."):
+                try:
+                    audio_bytes = synthesize_edge_tts(st.session_state.reply)
+                    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+
+                    st.markdown(
+                        f"""
+                        <audio autoplay style="display:none;">
+                            <source src="data:audio/mpeg;base64,{audio_b64}" type="audio/mpeg" />
+                        </audio>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    st.session_state.played_reply_id = st.session_state.reply_id
+                except Exception as exc:
+                    st.error(f"Speech synthesis failed: {exc}")
