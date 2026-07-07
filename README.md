@@ -1,17 +1,69 @@
-# SunaSunau Streamlit App
+# SunaSunau 
 
-SunaSunau is a Nepali voice assistant with three ML stages: speech recognition, punctuation restoration, and a Nepali chat model. The Streamlit UI captures audio, calls Modal-hosted inference endpoints, and plays back TTS output.
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
+[![Modal](https://img.shields.io/badge/Deployed%20on-Modal-black.svg)](https://modal.com)
+[![Streamlit](https://img.shields.io/badge/Streamlit-App-red.svg)](https://streamlit.io)
+[![Live Demo](https://img.shields.io/badge/Demo-Live-brightgreen.svg)](https://sunasunau.streamlit.app/)
 
-For a detailed explanation of the model training, dataset preparation, evaluation results, and fine-tuning process, read the full project blog here:
+> A Nepali voice assistant featuring speech recognition, punctuation restoration, 
+> and a fine-tuned Nepali chat model. The Streamlit UI captures audio, calls 
+> Modal-hosted inference endpoints, and plays back TTS output.
 
+**Live Demo:** [sunasunau.streamlit.app](https://sunasunau.streamlit.app/)  
 **Blog:** [Building SunaSunau: A Nepali Voice Assistant with ASR, Punctuation Restoration, and LLM Fine-Tuning](https://sunasunau.hashnode.dev/building-sunasunau-a-nepali-voice-assistant-with-asr-punctuation-restoration-and-llm-fine-tuning)
 
+## Demo
 
-## Architecture at a glance
+![SunaSunau — Audio capture and transcription](ss/demo_speak.png)
+*Audio recording and transcription interface — captured Nepali speech ready for processing.*
+
+![SunaSunau — Chat response in Nepali](ss/demo_chat.png)
+*Chat interface showing a Nepali query and response in factual mode.*
+
+---
+
+## Prerequisites
+
+- **Python 3.10+**
+- **FFmpeg** installed on your system (required for audio processing)
+- **Modal CLI** installed and configured (`pip install modal` then `modal setup`)
+
+## Quickstart
+
+1. Clone this repository and create a virtual environment.
+2. Install dependencies:
+```bash
+   pip install -r requirements.txt
+```
+3. Run the Streamlit app locally:
+```bash
+   streamlit run app.py
+```
+
+---
+
+## Project Structure
+
+```text
+SunaSunau/
+├── app.py              # Main Streamlit application UI
+├── modal_app.py        # Modal API backend (ASR, Punctuation, LLM inference)
+├── services/           # Helper services
+│   ├── modal_api.py    # Functions to interact with Modal endpoints
+│   └── tts.py          # Edge TTS integration
+├── .streamlit/         # Streamlit configuration and secrets
+├── requirements.txt    # Python dependencies for the Streamlit app
+└── demo.wav            # Sample audio file for testing
+```
+
+---
+
+## Architecture at a Glance
 
 - **Streamlit UI**: handles audio input, text editing, and response playback
 - **Modal API**: hosts the ASR + punctuation pipeline and the chat model
-- **Models on volumes**: ASR + punctuation stored on Modal Volume, LoRA adapter and Llama base cached in separate volumes
+- **Models on volumes**: ASR + punctuation stored on Modal Volume, LoRA adapter 
+  and Llama base cached in separate volumes
 
 ```mermaid
 flowchart LR
@@ -24,31 +76,38 @@ flowchart LR
     E --> F[Audio playback]
 ```
 
-## ML models
+---
 
-### ASR (speech to text)
+## ML Models
 
-- **Model**: Wav2Vec2 CTC (Transformers)
+### ASR (Speech to Text)
+
+- **Model**: Wav2Vec2 (`facebook/wav2vec2-xls-r-300m`, fine-tuned with CTC)
 - **Location**: Modal volume mounted at `/models`, loaded from `/models/models/asr`
 - **Runtime**: CPU in Modal
 - **Output**: raw Nepali transcript (no punctuation)
+- **Results**: WER 0.6058 | CER 0.1503
 
-### Punctuation restoration
+### Punctuation Restoration
 
-- **Model**: Token classification (Transformers) with labels `O`, `PERIOD`, `COMMA`, `QUESTION`
+- **Model**: XLM-RoBERTa (`xlm-roberta-base`, token classification) with labels 
+  `O`, `PERIOD`, `COMMA`, `QUESTION`
 - **Location**: Modal volume mounted at `/models`, loaded from `/models/models/punc`
 - **Runtime**: CPU in Modal
 - **Output**: transcript with restored punctuation marks
+- **Results**: PERIOD F1 0.97 | COMMA F1 0.79 | QUESTION F1 0.85 | Macro F1 0.87
 
-### Nepali chat model
+### Nepali Chat Model
 
-- **Base model**: Llama 3.1 8B Instruct
-- **Adapter**: LoRA adapter on a dedicated Modal volume mounted at `/adapter`
-- **Quantization**: 4-bit NF4 with bitsandbytes
+- **Base model**: Llama 3.1 8B Instruct (`meta-llama/Llama-3.1-8B-Instruct`)
+- **Fine-tuning**: QLoRA (4-bit NF4 quantization + LoRA adapters, Rank 16, Alpha 32)
+- **Adapter**: stored on a dedicated Modal volume mounted at `/adapter`
 - **Runtime**: GPU (T4) in Modal
-- **Modes**: `factual` and `emotional` (two prompt configs with different decoding params)
+- **Modes**: `factual` (temperature 0.3) and `emotional` (temperature 0.35)
 
-## Inference pipeline
+---
+
+## Inference Pipeline
 
 ```mermaid
 sequenceDiagram
@@ -69,9 +128,12 @@ sequenceDiagram
     S-->>U: Autoplay response
 ```
 
-## Modal hosting details
+---
 
-Modal app definition is in [modal_app.py](../modal_app.py). It exposes a FastAPI app with two endpoints:
+## Modal Hosting Details
+
+Modal app definition is in [modal_app.py](modal_app.py). It exposes a FastAPI app 
+with two endpoints:
 
 - `POST /transcribe`
   - Input: multipart file named `file` (wav/mp3 supported; converted to 16 kHz mono)
@@ -82,11 +144,15 @@ Modal app definition is in [modal_app.py](../modal_app.py). It exposes a FastAPI
 
 Modal configuration highlights:
 
-- **Volumes**: `nepali-models` (ASR + Punc), `nepali-adapter` (LoRA), `llama3-1-8b-cache` (base model cache)
-- **Secrets**: `hf-token` for Hugging Face downloads (used during image build or cache warmup)
+- **Volumes**: `nepali-models` (ASR + Punc), `nepali-adapter` (LoRA), 
+  `llama3-1-8b-cache` (base model cache)
+- **Secrets**: `hf-token` for Hugging Face downloads (used during image build 
+  or cache warmup)
 - **Image**: Debian slim + ffmpeg + pinned Transformers stack
 
-## Streamlit interface
+---
+
+## Streamlit Interface
 
 The Streamlit UI lives in [app.py](app.py) and provides:
 
@@ -95,7 +161,7 @@ The Streamlit UI lives in [app.py](app.py) and provides:
 - Chat section with mode toggle (`factual` / `emotional`)
 - Reply card and TTS playback using Edge TTS
 
-### Config and secrets
+### Config and Secrets
 
 The app uses Streamlit secrets to point to Modal endpoints:
 
@@ -106,16 +172,21 @@ MODAL_CHAT_URL = "https://<your-modal-app>.modal.run/chat"
 
 These are read in [services/modal_api.py](services/modal_api.py).
 
-## Deployment notes
+---
 
-### Modal (API backend)
+## Deployment Notes
+
+### Modal (API Backend)
 
 1. Upload model folders to the Modal volumes:
-   - `models/asr` to `nepali-models` volume
-   - `models/punc` to `nepali-models` volume
-   - LoRA adapter files to `nepali-adapter` volume
+   - `models/asr` → `nepali-models` volume
+   - `models/punc` → `nepali-models` volume
+   - LoRA adapter files → `nepali-adapter` volume
 2. Ensure Llama base model cache is available in `llama3-1-8b-cache`
-3. Deploy the Modal app (see Modal CLI docs for `modal deploy modal_app.py`)
+3. Deploy the Modal app:
+```bash
+   modal deploy modal_app.py
+```
 4. Copy the deployed endpoint URLs into Streamlit secrets
 
 ### Streamlit
@@ -123,18 +194,45 @@ These are read in [services/modal_api.py](services/modal_api.py).
 - Local: `streamlit run app.py`
 - Hosted: set the same secrets in your Streamlit deployment dashboard
 
-## Local run
+---
 
-1. Create and activate a virtual environment.
-2. Install dependencies:
+## Limitations & Known Issues
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+- **Cold Starts:** Modal T4 GPU containers may experience a cold start delay 
+  on the first request after inactivity.
+- **ASR Noise Sensitivity:** Transcription quality degrades in noisy environments. 
+  This stems primarily from the limited diversity of available Nepali ASR training 
+  data rather than a fundamental architectural constraint — the model was fine-tuned 
+  on clean recordings and has not been exposed to noise-augmented samples.
+- **Chat Quality:** The Llama 3.1 8B base model has limited Nepali pretraining, 
+  and the QLoRA adapter is constrained by the scarcity of high-quality Nepali 
+  instruction-tuning data. Responses can be incoherent or factually unreliable 
+  outside narrow general knowledge prompts — a known open problem in low-resource 
+  language LLM development.
+- **UI:** The interface is functional but not production-polished; the focus of 
+  this project was the ML pipeline rather than frontend refinement.
+- **Scope:** This is a proof-of-concept for an end-to-end Nepali voice pipeline, 
+  not a production assistant. All three models are optimized exclusively for Nepali.
 
-3. Run the app:
+---
 
-   ```bash
-   streamlit run app.py
-   ```
+## Future Enhancements
 
+- **Noise-robust ASR:** Fine-tune on noise-augmented Nepali audio (room reverb, 
+  background noise overlays) or migrate to a Whisper-based architecture for 
+  improved robustness.
+- **LM-assisted decoding:** Integrate a language model during ASR decoding to 
+  reduce word-level errors stemming from Devanagari spelling variation.
+- **Better LLM backbone:** Evaluate models with stronger multilingual pretraining 
+  (Gemma 2, Qwen 2.5) as the QLoRA base, where Nepali representations are less 
+  sparse.
+- **Larger instruction dataset:** Curate or synthetically generate a higher-quality 
+  Nepali instruction-tuning dataset to improve chat coherence and factual grounding.
+- **RAG for factual queries:** Implement Retrieval-Augmented Generation to ground 
+  factual responses in a verified Nepali knowledge base.
+- **Streaming responses:** Implement token streaming from the Modal chat endpoint 
+  to reduce perceived latency on the Streamlit UI.
+- **UI polish:** Redesign the Streamlit interface with a cleaner layout, loading 
+  states, and better error handling for failed transcriptions or chat timeouts.
+- **Multi-turn conversation:** Extend the chat endpoint to maintain conversation 
+  history across turns rather than treating each message independently.
