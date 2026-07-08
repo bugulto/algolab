@@ -1,0 +1,41 @@
+name: Keep Streamlit Alive
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install chromium --with-deps
+
+      - name: Ping Streamlit app
+        run: |
+          python - <<'EOF'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.goto("https://sunasunau.streamlit.app", timeout=60000)
+              page.wait_for_timeout(3000)
+
+              try:
+                  wake_button = page.get_by_text("Yes, get this app back up!")
+                  if wake_button.is_visible(timeout=3000):
+                      wake_button.click()
+                      page.wait_for_timeout(15000)
+              except Exception:
+                  pass
+
+              browser.close()
+          EOF

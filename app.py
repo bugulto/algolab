@@ -162,7 +162,7 @@ st.markdown(
             <div class="tooltip-text">
                 Speak clearly and at a moderate pace in Nepali for best accuracy. Ask general
                 knowledge questions on history, the constitution, or current affairs, or have
-                a casual chat. First request may take up to a minute due to cold start.
+                a casual chat. First request may take up to 30 seconds or more due to cold start.
                 Note: this is a proof-of-concept chatbot and responses can often be inaccurate
                 or incoherent, especially for informal or open-ended questions.
             </div>
